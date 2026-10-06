@@ -1,6 +1,6 @@
 # Evidence Based Vocabulary Android Wrapper
 
-![Version](https://img.shields.io/badge/version-0.9.10-blue.svg)
+![Version](https://img.shields.io/badge/version-0.9.11-blue.svg)
 
 A streamlined Android application that provides a native container for the Evidence Based Vocabulary online learning platform.
 
@@ -15,9 +15,11 @@ A streamlined Android application that provides a native container for the Evide
 
 This project is a WebView-based Android application designed to provide a seamless experience for Evidence Based Vocabulary users on Android devices.
 
-## Current Version: 0.9.10
-* **Spelling keyboard recovery:** Confirms the soft keyboard opened before treating a card as handled, retries a deferred request after resume, and leaves a deliberately dismissed keyboard closed.
-* **Installation note:** The v0.9.10 GitHub APK has a different debug signing key from v0.9.8 and v0.9.9. Android requires uninstalling those versions before installing v0.9.10; uninstalling clears app-local data and sign-in state.
+## Current Version: 0.9.11
+* **Bluetooth spelling focus:** Restores DOM and native WebView focus after resume, window-focus recovery, and keyboard configuration changes. Focus recovery remains available after a successful keyboard request or failed opening attempts.
+* **Bounded keyboard requests:** Cancels stale card requests, expires missing acknowledgements, and preserves focused controls and deliberately dismissed soft keyboards.
+* **Installation note:** v0.9.11 retains the v0.9.10 signing certificate and can update it in place. The v0.9.8/0.9.9 certificates differ; do not uninstall as a focus troubleshooting step because it clears app-local data and sign-in state.
+* **Validation:** Focus/lifecycle JS tests and Android build checks cover wrapper recovery. Pixel Tablet/Bluetooth acceptance requires a connected device.
 * **Lesson-scoped screen policy:** Keeps the display awake during an active lesson, then restores the device's normal screen timeout on completion.
 * **Stall fix:** Added Activity-to-WebView lifecycle forwarding so kiosk sessions don't enter power-save mid-exercise.
 * Interaction lockdown: Disabled pinch-zoom, long-press selection, and context menus.

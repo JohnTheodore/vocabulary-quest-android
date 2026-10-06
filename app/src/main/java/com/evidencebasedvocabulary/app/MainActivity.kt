@@ -6,13 +6,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Rect
+import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.util.Log
 import android.view.KeyEvent
+import android.view.InputDevice
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -127,8 +131,21 @@ private fun View.keepEdgeTouchesInApp() {
 }
 
 class MainActivity : ComponentActivity() {
+    var spellingRecoveryListener: ((String) -> Unit)? = null
+    private var keyboardConfiguration: Pair<Int, Int>? = null
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val keyboard = newConfig.keyboard to newConfig.hardKeyboardHidden
+        if (keyboardConfiguration != keyboard) {
+            keyboardConfiguration = keyboard
+            spellingRecoveryListener?.invoke("keyboard-configuration-changed")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        keyboardConfiguration = resources.configuration.run { keyboard to hardKeyboardHidden }
 
         // Ensure volume is up for media playback
         (getSystemService(AUDIO_SERVICE) as? AudioManager)?.let { audioManager ->
@@ -152,6 +169,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        spellingRecoveryListener?.invoke(if (hasFocus) "window-focus-gained" else "window-focus-lost")
         if (hasFocus) {
             window.enterImmersiveMode()
         }
@@ -208,51 +226,59 @@ class AndroidKeyboardBridge(
     private val webViewProvider: () -> WebView?
 ) {
     @JavascriptInterface
-    fun showSpellingKeyboard(requestId: String?) {
+    fun showSpellingKeyboard(requestId: String?, requestIme: Boolean) {
         val wv = webViewProvider() ?: return
-
         wv.post {
-            // JavascriptInterface methods run on a bridge thread; WebView state
-            // and all IME operations belong on the WebView's UI thread.
-            val trustedHost = runCatching {
+            // Bridge calls arrive off the UI thread. Check the host before JS access.
+            fun trustedPage(): Boolean = runCatching {
                 URL(wv.url ?: "").host.let { host ->
                     host == "evidencebasedvocabulary.com" || host.endsWith(".evidencebasedvocabulary.com")
                 }
             }.getOrDefault(false)
-            if (!trustedHost) {
-                Log.w(TAG, "Keyboard request rejected: untrusted page")
+            if (!trustedPage()) {
                 reportKeyboardResult(wv, requestId, "rejected")
                 return@post
             }
-            // The JS caller waits for this result. A request received during pause must
-            // remain eligible when the same card is active again on resume.
-            if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !wv.hasWindowFocus()) {
-                reportKeyboardResult(wv, requestId, "deferred")
-                return@post
-            }
-            if (ViewCompat.getRootWindowInsets(wv)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
-                reportKeyboardResult(wv, requestId, "shown")
-                return@post
-            }
-            Log.d(TAG, "Requesting spelling keyboard. Id: $requestId")
-            wv.requestFocus()
-            WindowCompat.getInsetsController(activity.window, wv).show(WindowInsetsCompat.Type.ime())
-            val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(wv, InputMethodManager.SHOW_IMPLICIT)
-            // showSoftInput only acknowledges a request. Observe visibility before
-            // treating the card as handled; a hardware keyboard needs no soft IME.
-            wv.postDelayed({
-                if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            val id = JSONObject.quote(requestId ?: "")
+            wv.evaluateJavascript(
+                "Boolean(window.__ebvSpellingKeyboardRequestCurrent && window.__ebvSpellingKeyboardRequestCurrent($id))"
+            ) { current ->
+                // Ignore work canceled by a new card, control focus, or navigation.
+                if (current != "true" || !trustedPage()) return@evaluateJavascript
+                if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !wv.hasWindowFocus()) {
                     reportKeyboardResult(wv, requestId, "deferred")
-                    return@postDelayed
+                    return@evaluateJavascript
+                }
+                wv.requestFocus()
+                if (!wv.hasFocus()) {
+                    reportKeyboardResult(wv, requestId, "deferred")
+                    return@evaluateJavascript
                 }
                 val hardwareKeyboard = activity.resources.configuration.run {
-                    keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS &&
-                        hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+                    keyboard != Configuration.KEYBOARD_NOKEYS &&
+                        hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
                 }
-                val shown = ViewCompat.getRootWindowInsets(wv)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                reportKeyboardResult(wv, requestId, if (shown || hardwareKeyboard) "shown" else "not-shown")
-            }, 350)
+                // Hardware presence selects focus-only operation; it isn't proof of DOM readiness.
+                if (hardwareKeyboard || !requestIme) {
+                    reportKeyboardResult(wv, requestId, if (hardwareKeyboard) "hardware-ready" else "focus-ready")
+                    return@evaluateJavascript
+                }
+                if (ViewCompat.getRootWindowInsets(wv)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+                    reportKeyboardResult(wv, requestId, "shown")
+                    return@evaluateJavascript
+                }
+                WindowCompat.getInsetsController(activity.window, wv).show(WindowInsetsCompat.Type.ime())
+                val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(wv, InputMethodManager.SHOW_IMPLICIT)
+                wv.postDelayed({
+                    if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !wv.hasWindowFocus()) {
+                        reportKeyboardResult(wv, requestId, "deferred")
+                        return@postDelayed
+                    }
+                    val shown = ViewCompat.getRootWindowInsets(wv)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    reportKeyboardResult(wv, requestId, if (shown) "shown" else "not-shown")
+                }, 350)
+            }
         }
     }
 
@@ -387,6 +413,25 @@ fun EvidenceBasedVocabularyWebView(url: String) {
     }
 
     DisposableEffect(activity, speechBridge, url) {
+        activity.spellingRecoveryListener = { type -> emitNativeLifecycle(webView, type) }
+        // Reconnects need recovery even when Android's aggregate keyboard configuration stays the same.
+        val inputManager = activity.getSystemService(Context.INPUT_SERVICE) as? InputManager
+        val keyboardIds = mutableSetOf<Int>()
+        fun keyboardChanged(deviceId: Int) {
+            val wasKeyboard = keyboardIds.remove(deviceId)
+            val isKeyboard = inputManager?.getInputDevice(deviceId)?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+            if (isKeyboard) keyboardIds.add(deviceId)
+            if (wasKeyboard || isKeyboard) emitNativeLifecycle(webView, "keyboard-configuration-changed")
+        }
+        inputManager?.inputDeviceIds?.forEach { id ->
+            if (inputManager.getInputDevice(id)?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC) keyboardIds.add(id)
+        }
+        val inputListener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) = keyboardChanged(deviceId)
+            override fun onInputDeviceRemoved(deviceId: Int) = keyboardChanged(deviceId)
+            override fun onInputDeviceChanged(deviceId: Int) = keyboardChanged(deviceId)
+        }
+        inputManager?.registerInputDeviceListener(inputListener, Handler(activity.mainLooper))
         val screenPowerReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
@@ -411,6 +456,8 @@ fun EvidenceBasedVocabularyWebView(url: String) {
         )
 
         onDispose {
+            activity.spellingRecoveryListener = null
+            inputManager?.unregisterInputDeviceListener(inputListener)
             runCatching { activity.unregisterReceiver(screenPowerReceiver) }
         }
     }
