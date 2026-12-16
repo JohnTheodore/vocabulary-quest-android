@@ -6,7 +6,7 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import java.util.Locale
 
-private const val TAG = "EBVApp"
+private const val TAG = "VFBApp"
 
 class AndroidSpeechSynthesis(
     context: Context,

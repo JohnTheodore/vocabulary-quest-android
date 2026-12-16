@@ -75,18 +75,24 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import com.evidencebasedvocabulary.app.ui.theme.EvidenceBasedVocabularyTheme
+import com.evidencebasedvocabulary.app.ui.theme.VocabFromBooksTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.net.URL
+import java.net.URI
 
-private const val TAG = "EBVApp"
-private const val START_URL = "https://evidencebasedvocabulary.com/"
+private const val TAG = "VFBApp"
+internal const val APP_ORIGIN = "https://vocabfrombooks.com"
+
+internal fun isAppPage(url: String?): Boolean = runCatching {
+    val uri = URI(url ?: return false)
+    "${uri.scheme}://${uri.host}" == APP_ORIGIN && (uri.port == -1 || uri.port == 443) && uri.userInfo == null
+}.getOrDefault(false)
+
 private const val WEBVIEW_TIMER_PAUSE_GRACE_MS = 5 * 60 * 1000L
 private const val SCREEN_POLICY_BRIDGE = "AndroidScreenPolicy"
-private val TRUSTED_WEB_ORIGINS = setOf("https://evidencebasedvocabulary.com")
+private val TRUSTED_WEB_ORIGINS = setOf(APP_ORIGIN)
 
 private val STOP_MEDIA_SCRIPT = """
     try {
@@ -161,8 +167,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.enterImmersiveMode()
         setContent {
-            EvidenceBasedVocabularyTheme {
-                EvidenceBasedVocabularyWebView(START_URL)
+            VocabFromBooksTheme {
+                VocabFromBooksWebView("$APP_ORIGIN/")
             }
         }
     }
@@ -230,12 +236,7 @@ class AndroidKeyboardBridge(
         val wv = webViewProvider() ?: return
         wv.post {
             // Bridge calls arrive off the UI thread. Check the host before JS access.
-            fun trustedPage(): Boolean = runCatching {
-                URL(wv.url ?: "").host.let { host ->
-                    host == "evidencebasedvocabulary.com" || host.endsWith(".evidencebasedvocabulary.com")
-                }
-            }.getOrDefault(false)
-            if (!trustedPage()) {
+            if (!isAppPage(wv.url)) {
                 reportKeyboardResult(wv, requestId, "rejected")
                 return@post
             }
@@ -244,7 +245,7 @@ class AndroidKeyboardBridge(
                 "Boolean(window.__ebvSpellingKeyboardRequestCurrent && window.__ebvSpellingKeyboardRequestCurrent($id))"
             ) { current ->
                 // Ignore work canceled by a new card, control focus, or navigation.
-                if (current != "true" || !trustedPage()) return@evaluateJavascript
+                if (current != "true" || !isAppPage(wv.url)) return@evaluateJavascript
                 if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !wv.hasWindowFocus()) {
                     reportKeyboardResult(wv, requestId, "deferred")
                     return@evaluateJavascript
@@ -291,7 +292,7 @@ class AndroidKeyboardBridge(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun EvidenceBasedVocabularyWebView(url: String) {
+fun VocabFromBooksWebView(url: String) {
     val activity = LocalContext.current as MainActivity
     val window = activity.window
     val lifecycle = activity.lifecycle
@@ -717,7 +718,7 @@ fun EvidenceBasedVocabularyWebView(url: String) {
                                     isMainFrame: Boolean,
                                     replyProxy: JavaScriptReplyProxy
                                 ) {
-                                    if (!isMainFrame || sourceOrigin.host != "evidencebasedvocabulary.com") return
+                                    if (!isMainFrame || !isAppPage(sourceOrigin.toString())) return
 
                                     val messageData = message.data ?: return
                                     val payload = runCatching { JSONObject(messageData) }.getOrNull()
@@ -830,16 +831,9 @@ fun EvidenceBasedVocabularyWebView(url: String) {
                             canGoBack = view?.canGoBack() ?: false
                             CookieManager.getInstance().flush()
 
+                            if (!isAppPage(url)) return
                             // Older WebViews may lack document-start script support.
-                            // Install the screen policy after load on the trusted host
-                            // so those devices still receive the same behavior.
-                            val isTrustedPage = runCatching {
-                                URL(url).host == "evidencebasedvocabulary.com"
-                            }.getOrDefault(false)
-                            if (isTrustedPage) {
-                                view?.evaluateJavascript(screenPolicyScript, null)
-                            }
-                            
+                            view?.evaluateJavascript(screenPolicyScript, null)
                             view?.requestFocus()
                             
                             // Lockdown: Force scripts again on finish to be sure

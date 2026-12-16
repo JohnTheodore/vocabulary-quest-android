@@ -20,8 +20,8 @@ android {
         applicationId = "com.evidencebasedvocabulary.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.9.11"
+        versionCode = 22
+        versionName = "0.9.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

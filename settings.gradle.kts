@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "evidence-based-vocabulary-android"
+rootProject.name = "vocabfrombooks-android"
 include(":app")

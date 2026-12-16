@@ -1,8 +1,8 @@
-# Evidence Based Vocabulary Android Wrapper
+# Vocab From Books Android Wrapper
 
-![Version](https://img.shields.io/badge/version-0.9.11-blue.svg)
+![Version](https://img.shields.io/badge/version-0.9.12-blue.svg)
 
-A streamlined Android application that provides a native container for the Evidence Based Vocabulary online learning platform.
+A streamlined Android application that provides a native container for the Vocab From Books online learning platform.
 
 ## Visual Assets
 
@@ -13,9 +13,16 @@ A streamlined Android application that provides a native container for the Evide
 
 ## Overview
 
-This project is a WebView-based Android application designed to provide a seamless experience for Evidence Based Vocabulary users on Android devices.
+This project is a WebView-based Android application designed to provide a seamless experience for Vocab From Books users on Android devices.
 
-## Current Version: 0.9.11
+## Current version 0.9.12
+
+Install over 0.9.11 after finishing your lesson. Sign in once at
+[Vocab From Books](https://vocabfrombooks.com/). Your existing account and
+progress remain on the server. Cookies and local storage stay on their original
+domain. Keep the package ID and signing key unchanged for in-place upgrades.
+
+## Previous version 0.9.11
 * **Bluetooth spelling focus:** Restores DOM and native WebView focus after resume, window-focus recovery, and keyboard configuration changes. Focus recovery remains available after a successful keyboard request or failed opening attempts.
 * **Bounded keyboard requests:** Cancels stale card requests, expires missing acknowledgements, and preserves focused controls and deliberately dismissed soft keyboards.
 * **Installation note:** v0.9.11 retains the v0.9.10 signing certificate and can update it in place. The v0.9.8/0.9.9 certificates differ; do not uninstall as a focus troubleshooting step because it clears app-local data and sign-in state.
@@ -23,7 +30,6 @@ This project is a WebView-based Android application designed to provide a seamle
 * **Lesson-scoped screen policy:** Keeps the display awake during an active lesson, then restores the device's normal screen timeout on completion.
 * **Stall fix:** Added Activity-to-WebView lifecycle forwarding so kiosk sessions don't enter power-save mid-exercise.
 * Interaction lockdown: Disabled pinch-zoom, long-press selection, and context menus.
-* Updated main URL to `evidencebasedvocabulary.com`.
 * Native Speech Synthesis bridge implementation.
 * Custom adaptive launcher icon and splash screen.
 * Full-screen (Edge-to-Edge) implementation.
